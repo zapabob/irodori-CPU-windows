@@ -41,6 +41,24 @@ See [BUILD-WINDOWS.md](BUILD-WINDOWS.md) for the build and invocation. No
 model weights are included. Use a compatible local PDD GGUF prepared
 separately; a link to a model card is not a link to the measured GGUF.
 
+## Platforms
+
+Windows x64, Linux (x64 and arm64) and macOS (arm64) are supported. The
+PDD four-step support and the low-memory mode are in the shared source, so
+every platform has them; the Windows front ends are say-only and a resident
+worker, whilst Linux and macOS build the full `irodori-cpu` command.
+
+- Windows: [BUILD-WINDOWS.md](BUILD-WINDOWS.md)
+- Linux: [BUILD-LINUX.md](BUILD-LINUX.md)
+- macOS: [BUILD-MACOS.md](BUILD-MACOS.md)
+
+GitHub Actions builds the Linux x64, Linux arm64 and macOS arm64 archives
+on every push and runs the model-free checks on each. The Linux build was
+also built and measured on the Muse VM on 17 December 2026 (above); its
+output for the measured utterance was byte-identical to the earlier Linux
+binary's. No Mac was at hand, so macOS synthesis is unmeasured and the CI
+build is its verification.
+
 ## Licensing
 
 The code retains the upstream Apache License 2.0; see [LICENSE](LICENSE).
