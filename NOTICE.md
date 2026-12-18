@@ -29,3 +29,13 @@ License. In particular:
   or spread misinformation.
 
 Read the model cards before use.
+
+## Haas-ja speech recognition (`listen`)
+
+The `listen` subcommand bundles no ASR code and no model weights. It invokes
+an external [speech.cpp](https://github.com/nyosegawa/speech.cpp) executable
+(MIT License, Copyright (c) 2026 Sakasegawa; ggml, which speech.cpp links,
+is also MIT) as `speech asr --device cpu`, with a speech.cpp-layout Haas-ja
+GGUF supplied by the user. Haas-ja models (third-intelligence) are
+Apache License 2.0 and are distributed separately by their authors.
+The Irodori-TTS ethical restrictions above are unchanged.

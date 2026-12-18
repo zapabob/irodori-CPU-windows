@@ -10,6 +10,10 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <cstdlib>
+#if !defined(_WIN32)
+#include <sys/wait.h>
+#endif
 
 #if defined(_WIN32)
 #ifndef WIN32_LEAN_AND_MEAN
@@ -36,13 +40,79 @@ const char * kUsage =
     "  --threads N              worker threads (bench condition: 2)\n"
     "  --precision P            f32|bf16|int8[,PART=P]... (default int8)\n"
     "  --seed N and the model's other request options as --name value\n"
-    "  --version\n";
+    "  --version\n"
+    "usage: irodori-cpu-say listen MODEL.gguf INPUT.wav [--speech-exe PATH] [--threads N]\n"
+    "  Transcribe with Haas-ja via an external speech.cpp (MIT) executable, CPU only.\n"
+    "  MODEL is a speech.cpp-layout Haas GGUF; no weights are bundled. The\n"
+    "  executable defaults to $IRODORI_SPEECH_EXE, else speech(.exe) on PATH.\n";
+
+
+// Haas-ja STT is delegated to speech.cpp (MIT, nyosegawa/speech.cpp) as an
+// external process: this binary bundles no ASR code or weights, it only
+// invokes `speech asr --device cpu` and relays its stdout/exit code.
+std::string quote_arg(const std::string & a) {
+    std::string q = "\"";
+    for (char c : a) { if (c == '"') q += '\\'; q += c; }
+    return q + "\"";
+}
+int run_listen(const std::vector<std::string> & args) {
+    if (args.size() < 4) { std::fputs(kUsage, stderr); return 2; }
+    const std::string model = args[2], wav = args[3];
+    const char * env = std::getenv("IRODORI_SPEECH_EXE");
+#if defined(_WIN32)
+    std::string exe = env ? env : "speech.exe";
+#else
+    std::string exe = env ? env : "speech";
+#endif
+    std::string threads = "12";
+    for (size_t i = 4; i < args.size(); i++) {
+        if (args[i] == "--speech-exe" && i + 1 < args.size()) exe = args[++i];
+        else if (args[i] == "--threads" && i + 1 < args.size()) threads = args[++i];
+        else throw std::runtime_error("unknown argument " + args[i]);
+    }
+    const std::string cmd = quote_arg(exe) + " asr --device cpu --threads " + threads +
+                            " " + quote_arg(model) + " " + quote_arg(wav);
+#if defined(_WIN32)
+    SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+    HANDLE rd = nullptr, wr = nullptr;
+    if (!CreatePipe(&rd, &wr, &sa, 0)) throw std::runtime_error("CreatePipe failed");
+    SetHandleInformation(rd, HANDLE_FLAG_INHERIT, 0);
+    STARTUPINFOW si{}; si.cb = sizeof(si);
+    si.dwFlags = STARTF_USESTDHANDLES; si.hStdOutput = wr; si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    PROCESS_INFORMATION pi{};
+    const int wn = MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, nullptr, 0);
+    std::wstring wcmd(wn, L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, cmd.c_str(), -1, wcmd.data(), wn);
+    if (!CreateProcessW(nullptr, wcmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
+                        nullptr, nullptr, &si, &pi)) {
+        CloseHandle(rd); CloseHandle(wr);
+        throw std::runtime_error("cannot start speech.cpp executable: " + exe);
+    }
+    CloseHandle(wr);
+    char buf[4096]; DWORD n = 0;
+    while (ReadFile(rd, buf, sizeof(buf), &n, nullptr) && n) std::fwrite(buf, 1, n, stdout);
+    CloseHandle(rd);
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    DWORD code = 1; GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hProcess); CloseHandle(pi.hThread);
+    return (int) code;
+#else
+    FILE * f = popen(cmd.c_str(), "r");
+    if (!f) throw std::runtime_error("cannot start speech.cpp executable: " + exe);
+    char buf[4096]; size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), f)) > 0) std::fwrite(buf, 1, n, stdout);
+    const int rc = pclose(f);
+    return rc == -1 ? 1 : (WIFEXITED(rc) ? WEXITSTATUS(rc) : 1);
+#endif
+}
 
 int run(const std::vector<std::string> & args) {
     if (args.size() >= 2 && (args[1] == "--version" || args[1] == "version")) {
         std::printf("irodori-cpu-say (say-only, PDD)\n");
         return 0;
     }
+    if (args.size() >= 2 && args[1] == "listen") return run_listen(args);
     if (args.size() < 3 || args[1] != "say") {
         std::fputs(kUsage, args.size() >= 2 && (args[1] == "--help" || args[1] == "-h") ? stdout : stderr);
         return args.size() >= 2 && (args[1] == "--help" || args[1] == "-h") ? 0 : 2;
